@@ -10,19 +10,33 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css">
+  <!-- ?v=2 — номер версии: по нему телефон понимает, что файл обновился -->
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <main>
+    <p class="error" id="storage-error" role="alert" hidden></p>
+
     <section id="home">
       <h1>Бюджет</h1>
       <p class="muted" id="period"></p>
+
       <div class="hero">
-        <p>До конца месяца</p>
-        <strong id="days-left"></strong>
-        <p id="next-start"></p>
+        <p>Сумма на месяц</p>
+        <strong id="home-total"></strong>
+        <p id="days-left"></p>
       </div>
-      <p class="note">Сумма на месяц, остатки и прогноз появятся здесь на следующих шагах.</p>
+
+      <div id="home-empty">
+        <p class="note">Укажите, сколько денег у вас на месяц и сколько вы готовы тратить по категориям.</p>
+        <button type="button" class="primary" id="go-settings">Указать сумму</button>
+      </div>
+
+      <div id="home-limits">
+        <h2>Лимиты</h2>
+        <dl class="list" id="limits-list"></dl>
+        <p class="note" id="home-free"></p>
+      </div>
     </section>
 
     <section id="expenses" hidden>
@@ -37,7 +51,22 @@
 
     <section id="settings" hidden>
       <h1>Настройки</h1>
-      <p class="note">Сумму на месяц и лимиты категорий добавим на шаге 2.</p>
+      <form id="settings-form" novalidate>
+        <label for="total">Сумма на месяц, ₸</label>
+        <input id="total" inputmode="numeric" autocomplete="off" placeholder="400 000">
+
+        <label for="start-day">Месяц начинается с числа</label>
+        <input id="start-day" inputmode="numeric" autocomplete="off" maxlength="2">
+        <p class="hint">День зарплаты, от 1 до 31.</p>
+
+        <h2>Лимиты по категориям, ₸</h2>
+        <div id="limit-fields"></div>
+
+        <p class="note" id="form-free" aria-live="polite"></p>
+        <p class="error" id="form-error" role="alert" hidden></p>
+        <button type="submit" class="primary">Сохранить</button>
+        <p class="note" id="form-status" role="status"></p>
+      </form>
     </section>
   </main>
 
@@ -48,6 +77,6 @@
     <button type="button" data-tab="settings">Настройки</button>
   </nav>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

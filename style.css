@@ -6,6 +6,8 @@
   --text: #17231c;
   --muted: #59665d;
   --line: #d9dfd8;
+  --field-line: #7d8a81;
+  --error: #b3261e;
   --accent: #14613f;
   --on-accent: #ffffff;
 }
@@ -17,6 +19,8 @@
     --text: #eaf0eb;
     --muted: #a3b0a7;
     --line: #2f3b33;
+    --field-line: #77857c;
+    --error: #ffb4ab;
     --accent: #7fd0a5;
     --on-accent: #0d2417;
   }
@@ -58,6 +62,61 @@ p { margin: 0; }
   font-size: 44px;
   line-height: 1.15;
 }
+
+h2 { margin: 28px 0 8px; font-size: 20px; line-height: 1.3; }
+
+.list {
+  margin: 0;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+}
+
+.list div + div { border-top: 1px solid var(--line); }
+.list dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+label { display: block; margin: 16px 0 6px; }
+
+/* Шрифт не меньше 16px, иначе iPhone приближает экран при вводе */
+input {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 14px;
+  border: 1px solid var(--field-line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+input[aria-invalid="true"] { border-color: var(--error); }
+input::placeholder { color: var(--muted); }
+
+.hint { margin-top: 6px; color: var(--muted); font-size: 15px; }
+.error { margin-top: 16px; color: var(--error); font-weight: 600; }
+
+.primary {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary:focus-visible { outline-offset: 3px; }
 
 nav {
   position: fixed;
