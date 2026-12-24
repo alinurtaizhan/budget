@@ -32,30 +32,34 @@ const isPayment = (x) => Boolean(x) && typeof x.id === 'string' && typeof x.debt
   && typeof x.name === 'string' && isAmount(x.amount) && isAmount(x.reduced)
   && isDate(x.date) && /^\d{4}-\d{2}$/.test(x.month);
 
-function loadData() {
+// Берёт только правильные значения, чтобы испорченные данные не сломали приложение.
+function cleanData(source) {
+  const saved = source || {};
   const data = { total: 0, startDay: 29, limits: {}, expenses: [], debts: [], payments: [] };
-  CATEGORIES.forEach((c) => { data.limits[c.id] = 0; });
+  if (isAmount(saved.total)) data.total = saved.total;
+  if (isDay(saved.startDay)) data.startDay = saved.startDay;
+  CATEGORIES.forEach((c) => {
+    const limit = saved.limits && saved.limits[c.id];
+    data.limits[c.id] = isAmount(limit) ? limit : 0;
+  });
+  if (Array.isArray(saved.expenses)) data.expenses = saved.expenses.filter(isExpense);
+  if (Array.isArray(saved.debts)) data.debts = saved.debts.filter(isDebt);
+  if (Array.isArray(saved.payments)) data.payments = saved.payments.filter(isPayment);
+  return data;
+}
+
+function loadData() {
   let raw = null;
   try {
     raw = localStorage.getItem(STORAGE_KEY);
-    const saved = JSON.parse(raw) || {};
-    // Берём только правильные значения, чтобы испорченные данные не сломали приложение.
-    if (isAmount(saved.total)) data.total = saved.total;
-    if (Number.isInteger(saved.startDay) && saved.startDay >= 1 && saved.startDay <= 31) data.startDay = saved.startDay;
-    CATEGORIES.forEach((c) => {
-      const limit = saved.limits && saved.limits[c.id];
-      if (isAmount(limit)) data.limits[c.id] = limit;
-    });
-    if (Array.isArray(saved.expenses)) data.expenses = saved.expenses.filter(isExpense);
-    if (Array.isArray(saved.debts)) data.debts = saved.debts.filter(isDebt);
-    if (Array.isArray(saved.payments)) data.payments = saved.payments.filter(isPayment);
+    return cleanData(JSON.parse(raw));
   } catch (e) {
     // Нечитаемые данные откладываем в сторону, чтобы новая запись их не стёрла.
     try { if (raw) localStorage.setItem(`${STORAGE_KEY}-broken`, raw); } catch (err) { /* память недоступна */ }
     $('storage-error').textContent = 'Не удалось прочитать сохранённые данные. Возможно, в браузере включён частный доступ.';
     $('storage-error').hidden = false;
+    return cleanData(null);
   }
-  return data;
 }
 
 let data = loadData();
@@ -923,6 +927,73 @@ $('settings-form').addEventListener('submit', (e) => {
   renderAll();
   $('form-status').textContent = 'Сохранено.';
 });
+
+// ---------- Резервная копия ----------
+
+const makeBackup = () => JSON.stringify({ app: 'budget', version: 1, savedAt: new Date().toISOString(), data }, null, 2);
+
+$('backup-save').addEventListener('click', async () => {
+  const file = new File([makeBackup()], `budget-${toISO(new Date())}.json`, { type: 'application/json' });
+  $('backup-status').textContent = '';
+  // На iPhone открываем меню «Поделиться», там есть «Сохранить в Файлы».
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      $('backup-status').textContent = 'Готово. Проверьте, что файл появился там, куда вы его сохранили.';
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return; // Меню закрыли без сохранения.
+    }
+  }
+  // Если меню нет, скачиваем файл как обычно.
+  const link = el('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  $('backup-status').textContent = 'Файл копии отправлен в загрузки.';
+});
+
+// Возвращает данные из текста копии. Если это не наша копия, вернёт null.
+function readBackup(text) {
+  try {
+    const backup = JSON.parse(text);
+    return backup.app === 'budget' && backup.version === 1 && backup.data ? cleanData(backup.data) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+$('backup-open').addEventListener('click', () => $('backup-file').click());
+$('backup-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  let restored = null;
+  try { restored = readBackup(await file.text()); } catch (err) { /* файл не прочитался */ }
+  e.target.value = ''; // Чтобы тот же файл можно было выбрать ещё раз.
+  if (!restored) {
+    $('backup-status').textContent = 'Это не копия из приложения «Бюджет». Данные не изменились.';
+    return;
+  }
+  const question = `В копии: сумма ${formatMoney(restored.total)}, расходов: ${restored.expenses.length}, долгов: ${restored.debts.length}.\n\nЗаменить ею всё, что сейчас в приложении?`;
+  if (!confirm(question)) return;
+  if (!saveData(restored)) {
+    $('backup-status').textContent = SAVE_ERROR;
+    return;
+  }
+  viewDate = null;
+  fillForm();
+  renderAll();
+  $('form-status').textContent = '';
+  $('backup-status').textContent = 'Данные восстановлены.';
+});
+
+// ---------- Работа без интернета ----------
+
+// sw.js хранит копию самого приложения, поэтому оно открывается и без связи.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Просим браузер не удалять данные, если на телефоне мало места.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 // ---------- Разделы ----------
 

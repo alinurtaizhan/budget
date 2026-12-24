@@ -174,6 +174,13 @@
         <button type="submit" class="primary">Сохранить</button>
         <p class="note" id="form-status" role="status"></p>
       </form>
+
+      <h2>Резервная копия</h2>
+      <p class="muted">Данные лежат только в этом телефоне. Раз в неделю сохраняйте копию, например в «Файлы» или iCloud. В копии видны ваши суммы и долги, никому её не отправляйте.</p>
+      <button type="button" class="primary" id="backup-save">Сохранить копию</button>
+      <button type="button" class="secondary" id="backup-open">Восстановить из копии</button>
+      <input type="file" id="backup-file" accept=".json,application/json" aria-label="Файл копии" hidden>
+      <p class="note" id="backup-status" role="status"></p>
     </section>
   </main>
 
@@ -184,6 +191,6 @@
     <button type="button" data-tab="settings">Настройки</button>
   </nav>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
