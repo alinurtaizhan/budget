@@ -72,20 +72,54 @@ h2 { margin: 28px 0 8px; font-size: 20px; line-height: 1.3; }
   background: var(--card);
 }
 
-.list div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 0;
+ul.list { list-style: none; }
+.list li + li { border-top: 1px solid var(--line); }
+.list li.category { padding: 13px 0; }
+
+/* Строка: слева название, справа сумма */
+.row { display: flex; justify-content: space-between; gap: 12px; }
+.row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.row > :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.small { display: block; color: var(--muted); font-size: 15px; }
+.over { color: var(--error); font-weight: 600; }
+
+/* Полоска: какая часть лимита потрачена */
+.bar { height: 6px; margin: 8px 0 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--accent); }
+.bar.full span { background: var(--error); }
+
+.expense {
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.list div + div { border-top: 1px solid var(--line); }
-.list dd { margin: 0; font-variant-numeric: tabular-nums; }
+.month { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.month button {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.month button:disabled { opacity: .35; cursor: default; }
+.month-total { margin-top: 8px; text-align: center; font-size: 22px; font-weight: 700; }
+#expense-list { margin-top: 16px; }
 
 label { display: block; margin: 16px 0 6px; }
 
 /* Шрифт не меньше 16px, иначе iPhone приближает экран при вводе */
-input {
+input, select {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   min-height: 50px;
   padding: 0 14px;
@@ -96,8 +130,18 @@ input {
   font: inherit;
 }
 
-input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
-input[aria-invalid="true"] { border-color: var(--error); }
+/* Стрелка вниз у списка категорий */
+select {
+  padding-right: 40px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 21px center, right 15px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+
+input::-webkit-date-and-time-value { text-align: left; }
+input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+[aria-invalid="true"] { border-color: var(--error); }
 input::placeholder { color: var(--muted); }
 
 .hint { margin-top: 6px; color: var(--muted); font-size: 15px; }
@@ -115,6 +159,20 @@ input::placeholder { color: var(--muted); }
   font-weight: 700;
   cursor: pointer;
 }
+
+.secondary {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.danger { color: var(--error); }
 
 .primary:focus-visible { outline-offset: 3px; }
 

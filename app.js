@@ -17,11 +17,17 @@ const STORAGE_KEY = 'budget-data';
 
 const isAmount = (n) => Number.isSafeInteger(n) && n >= 0;
 
+const isExpense = (e) => Boolean(e) && typeof e.id === 'string' && isAmount(e.amount) && e.amount > 0
+  && CATEGORIES.some((c) => c.id === e.category)
+  && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.note === 'string';
+
 function loadData() {
-  const data = { total: 0, startDay: 29, limits: {} };
+  const data = { total: 0, startDay: 29, limits: {}, expenses: [] };
   CATEGORIES.forEach((c) => { data.limits[c.id] = 0; });
+  let raw = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    raw = localStorage.getItem(STORAGE_KEY);
+    const saved = JSON.parse(raw) || {};
     // Берём только правильные значения, чтобы испорченные данные не сломали приложение.
     if (isAmount(saved.total)) data.total = saved.total;
     if (Number.isInteger(saved.startDay) && saved.startDay >= 1 && saved.startDay <= 31) data.startDay = saved.startDay;
@@ -29,7 +35,10 @@ function loadData() {
       const limit = saved.limits && saved.limits[c.id];
       if (isAmount(limit)) data.limits[c.id] = limit;
     });
+    if (Array.isArray(saved.expenses)) data.expenses = saved.expenses.filter(isExpense);
   } catch (e) {
+    // Нечитаемые данные откладываем в сторону, чтобы новая запись их не стёрла.
+    try { if (raw) localStorage.setItem(`${STORAGE_KEY}-broken`, raw); } catch (err) { /* память недоступна */ }
     $('storage-error').textContent = 'Не удалось прочитать сохранённые данные. Возможно, в браузере включён частный доступ.';
     $('storage-error').hidden = false;
   }
@@ -37,6 +46,19 @@ function loadData() {
 }
 
 let data = loadData();
+
+// Записывает данные в память телефона. Если не вышло, вернёт false и ничего не изменит.
+function saveData(updated) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  } catch (e) {
+    return false;
+  }
+  data = updated;
+  return true;
+}
+
+const SAVE_ERROR = 'Не удалось сохранить. Проверьте, что в Safari выключен частный доступ.';
 
 // ---------- Деньги ----------
 
@@ -93,27 +115,215 @@ function formatDate(date) {
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 }
 
+// Дату храним текстом «2026-12-24»: такие строки можно сравнивать как даты.
+function toISO(date) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+function fromISO(text) {
+  const [year, month, day] = text.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+// Расходы одного месяца, новые сверху.
+function expensesIn(period) {
+  const from = toISO(period.start);
+  const to = toISO(period.end);
+  return data.expenses
+    .filter((e) => e.date >= from && e.date <= to)
+    .reverse()
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+const sumAmounts = (list) => list.reduce((sum, e) => sum + e.amount, 0);
+
+// Создаёт элемент страницы. Текст вставляется как текст, а не как код.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 // ---------- Главный экран ----------
+
+function categoryRow(category, expenses) {
+  const limit = data.limits[category.id];
+  const spent = sumAmounts(expenses.filter((e) => e.category === category.id));
+  const left = limit - spent;
+  const item = el('li', 'category');
+  const row = el('div', 'row');
+  row.append(el('span', '', category.name));
+  if (!limit) {
+    row.append(el('span', '', 'без лимита'));
+    item.append(row, el('span', 'small', `Потрачено ${formatMoney(spent)}`));
+    return item;
+  }
+  row.append(left < 0
+    ? el('span', 'over', `Перерасход ${formatMoney(-left)}`)
+    : el('span', '', formatMoney(left)));
+  const bar = el('div', left < 0 ? 'bar full' : 'bar');
+  const fill = el('span');
+  fill.style.width = `${Math.min(100, (spent / limit) * 100)}%`;
+  bar.append(fill);
+  item.append(row, bar, el('span', 'small', `Потрачено ${formatMoney(spent)} из ${formatMoney(limit)}`));
+  return item;
+}
 
 function renderHome() {
   const p = getPeriod(new Date());
   $('period').textContent = `${formatDate(p.start)} – ${formatDate(p.end)}`;
-  $('home-total').textContent = formatMoney(data.total);
+  const expenses = expensesIn(p);
+  const spent = sumAmounts(expenses);
+  $('home-available').textContent = formatMoney(data.total - spent);
+  $('home-spent').textContent = `Потрачено ${formatMoney(spent)} из ${formatMoney(data.total)}`;
   $('days-left').textContent = `До конца месяца ${p.daysLeft} ${daysWord(p.daysLeft)}, считая сегодня`;
 
   $('home-empty').hidden = data.total > 0;
   $('home-limits').hidden = data.total === 0;
-  $('limits-list').replaceChildren(...CATEGORIES.map((c) => {
-    const row = document.createElement('div');
-    const name = document.createElement('dt');
-    const value = document.createElement('dd');
-    name.textContent = c.name;
-    value.textContent = data.limits[c.id] ? formatMoney(data.limits[c.id]) : 'не задан';
-    row.append(name, value);
-    return row;
-  }));
-  $('home-free').textContent = freeText(data.total, data.limits);
+  $('category-list').replaceChildren(...CATEGORIES.map((c) => categoryRow(c, expenses)));
 }
+
+// ---------- Расходы ----------
+
+let viewDate = null; // День из просматриваемого месяца. null — текущий месяц.
+let editingId = null; // Какой расход исправляем. null — добавляем новый.
+
+function expenseRow(expense) {
+  const category = CATEGORIES.find((c) => c.id === expense.category).name;
+  const item = el('li');
+  const button = el('button', 'expense');
+  button.type = 'button';
+  const row = el('span', 'row');
+  row.append(el('span', '', expense.note || category), el('span', '', formatMoney(expense.amount)));
+  const date = formatDate(fromISO(expense.date));
+  button.append(row, el('span', 'small', expense.note ? `${category}, ${date}` : date));
+  button.addEventListener('click', () => openExpenseForm(expense));
+  item.append(button);
+  return item;
+}
+
+function renderExpenses() {
+  const now = new Date();
+  const p = getPeriod(viewDate || now);
+  const list = expensesIn(p);
+  $('month-name').textContent = `${formatDate(p.start)} – ${formatDate(p.end)} ${p.end.getFullYear()}`;
+  $('month-total').textContent = `Потрачено ${formatMoney(sumAmounts(list))}`;
+  $('month-next').disabled = p.next > now;
+  $('expense-list').replaceChildren(...list.map(expenseRow));
+  $('expense-list').hidden = list.length === 0;
+  $('expense-empty').hidden = list.length > 0;
+}
+
+function renderAll() {
+  renderHome();
+  renderExpenses();
+}
+
+function moveMonth(date) {
+  viewDate = date;
+  $('expense-status').textContent = '';
+  renderExpenses();
+}
+
+$('month-prev').addEventListener('click', () => {
+  const { start } = getPeriod(viewDate || new Date());
+  moveMonth(new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1));
+});
+$('month-next').addEventListener('click', () => moveMonth(getPeriod(viewDate || new Date()).next));
+
+function openExpenseForm(expense) {
+  editingId = expense ? expense.id : null;
+  clearExpenseError();
+  $('expense-form-title').textContent = expense ? 'Исправить расход' : 'Новый расход';
+  $('expense-amount').value = expense ? formatNumber(expense.amount) : '';
+  $('expense-category').value = expense ? expense.category : '';
+  $('expense-date').max = toISO(new Date());
+  $('expense-date').value = expense ? expense.date : toISO(new Date());
+  $('expense-note').value = expense ? expense.note : '';
+  $('expense-delete').hidden = !expense;
+  $('expense-list-view').hidden = true;
+  $('expense-form').hidden = false;
+  showTab('expenses');
+  if (!expense) $('expense-amount').focus();
+}
+
+function closeExpenseForm(message) {
+  $('expense-form').hidden = true;
+  $('expense-list-view').hidden = false;
+  $('expense-status').textContent = message;
+  renderAll();
+  window.scrollTo(0, 0);
+}
+
+function clearExpenseError() {
+  $('expense-error').hidden = true;
+  $('expense-form').querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+}
+
+function showExpenseError(text, input) {
+  $('expense-error').textContent = text;
+  $('expense-error').hidden = false;
+  if (input) {
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+}
+
+CATEGORIES.forEach((c) => {
+  const option = el('option', '', c.name);
+  option.value = c.id;
+  $('expense-category').append(option);
+});
+
+$('home-add').addEventListener('click', () => openExpenseForm(null));
+$('expense-add').addEventListener('click', () => openExpenseForm(null));
+$('expense-cancel').addEventListener('click', () => closeExpenseForm(''));
+$('expense-form').addEventListener('input', clearExpenseError);
+$('expense-amount').addEventListener('change', (e) => {
+  const n = parseMoney(e.target.value);
+  if (n) e.target.value = formatNumber(n);
+});
+
+$('expense-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearExpenseError();
+
+  const amount = parseMoney($('expense-amount').value);
+  if (!amount) return showExpenseError('Введите сумму целым числом, например 5 000.', $('expense-amount'));
+
+  const category = $('expense-category').value;
+  if (!category) return showExpenseError('Выберите категорию.', $('expense-category'));
+
+  const date = $('expense-date').value;
+  if (!date) return showExpenseError('Выберите дату.', $('expense-date'));
+  if (date > toISO(new Date())) return showExpenseError('Дата не может быть позже сегодняшней.', $('expense-date'));
+
+  const note = $('expense-note').value.trim();
+  // 13 и больше цифр подряд похожи на номер карты: такое не сохраняем.
+  if (/\d(?:[\s-]?\d){12,}/.test(note)) {
+    return showExpenseError('Похоже на номер карты. Уберите его из комментария.', $('expense-note'));
+  }
+
+  const isNew = editingId === null;
+  const id = isNew ? Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : editingId;
+  const expense = { id, amount, category, date, note };
+  const expenses = isNew
+    ? [...data.expenses, expense]
+    : data.expenses.map((x) => (x.id === id ? expense : x));
+  if (!saveData({ ...data, expenses })) return showExpenseError(SAVE_ERROR);
+
+  viewDate = fromISO(date); // Показываем месяц, в который попал расход.
+  closeExpenseForm(isNew ? 'Расход добавлен.' : 'Расход исправлен.');
+});
+
+$('expense-delete').addEventListener('click', () => {
+  if (!confirm('Удалить этот расход? Вернуть его будет нельзя.')) return;
+  const expenses = data.expenses.filter((x) => x.id !== editingId);
+  if (!saveData({ ...data, expenses })) return showExpenseError(SAVE_ERROR);
+  closeExpenseForm('Расход удалён.');
+});
 
 // ---------- Настройки ----------
 
@@ -198,15 +408,9 @@ $('settings-form').addEventListener('submit', (e) => {
   const wrong = CATEGORIES.find((c) => limits[c.id] === null);
   if (wrong) return showFormError(`Проверьте лимит «${wrong.name}»: нужно целое число.`, limitInput(wrong.id));
 
-  const updated = { total, startDay, limits };
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  } catch (err) {
-    return showFormError('Не удалось сохранить. Проверьте, что в Safari выключен частный доступ.');
-  }
-  data = updated;
+  if (!saveData({ ...data, total, startDay, limits })) return showFormError(SAVE_ERROR);
   fillForm();
-  renderHome();
+  renderAll();
   $('form-status').textContent = 'Сохранено.';
 });
 
@@ -227,9 +431,16 @@ tabs.forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $('go-settings').addEventListener('click', () => showTab('settings'));
 
 // Если приложение вернули на экран на следующий день, обновляем даты.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderAll(); });
+
+// Если данные изменили в другой вкладке, берём свежие, чтобы не затереть их.
+window.addEventListener('storage', () => {
+  data = loadData();
+  fillForm();
+  renderAll();
+});
 
 buildLimitFields();
 fillForm();
-renderHome();
+renderAll();
 showTab('home');

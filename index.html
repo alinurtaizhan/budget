@@ -10,8 +10,8 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <!-- ?v=2 — номер версии: по нему телефон понимает, что файл обновился -->
-  <link rel="stylesheet" href="style.css?v=2">
+  <!-- ?v=3 — номер версии: по нему телефон понимает, что файл обновился -->
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <main>
@@ -22,8 +22,9 @@
       <p class="muted" id="period"></p>
 
       <div class="hero">
-        <p>Сумма на месяц</p>
-        <strong id="home-total"></strong>
+        <p>Доступно сейчас</p>
+        <strong id="home-available"></strong>
+        <p id="home-spent"></p>
         <p id="days-left"></p>
       </div>
 
@@ -33,15 +34,47 @@
       </div>
 
       <div id="home-limits">
-        <h2>Лимиты</h2>
-        <dl class="list" id="limits-list"></dl>
-        <p class="note" id="home-free"></p>
+        <button type="button" class="primary" id="home-add">Добавить расход</button>
+        <h2>Осталось по категориям</h2>
+        <ul class="list" id="category-list"></ul>
       </div>
     </section>
 
     <section id="expenses" hidden>
       <h1>Расходы</h1>
-      <p class="note">Пока пусто. Добавлять расходы можно будет после шага 3.</p>
+      <div id="expense-list-view">
+        <div class="month">
+          <button type="button" id="month-prev" aria-label="Предыдущий месяц">←</button>
+          <p id="month-name" aria-live="polite"></p>
+          <button type="button" id="month-next" aria-label="Следующий месяц">→</button>
+        </div>
+        <p class="month-total" id="month-total"></p>
+        <button type="button" class="primary" id="expense-add">Добавить расход</button>
+        <p class="note" id="expense-status" role="status"></p>
+        <ul class="list" id="expense-list"></ul>
+        <p class="note" id="expense-empty">В этом месяце расходов пока нет.</p>
+      </div>
+
+      <form id="expense-form" novalidate hidden>
+        <h2 id="expense-form-title"></h2>
+        <label for="expense-amount">Сумма, ₸</label>
+        <input id="expense-amount" inputmode="numeric" autocomplete="off" placeholder="5 000">
+
+        <label for="expense-category">Категория</label>
+        <select id="expense-category"><option value="">Выберите категорию</option></select>
+
+        <label for="expense-date">Дата</label>
+        <input id="expense-date" type="date">
+
+        <label for="expense-note">Магазин или комментарий</label>
+        <input id="expense-note" autocomplete="off" maxlength="100">
+        <p class="hint">Необязательно. Номер карты не пишите.</p>
+
+        <p class="error" id="expense-error" role="alert" hidden></p>
+        <button type="submit" class="primary">Сохранить</button>
+        <button type="button" class="secondary" id="expense-cancel">Отмена</button>
+        <button type="button" class="secondary danger" id="expense-delete">Удалить расход</button>
+      </form>
     </section>
 
     <section id="payments" hidden>
@@ -77,6 +110,6 @@
     <button type="button" data-tab="settings">Настройки</button>
   </nav>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
