@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Бюджет</title>
+  <meta name="theme-color" content="#f3f5f1">
+  <!-- Настройки для значка на главном экране iPhone -->
+  <meta name="apple-mobile-web-app-title" content="Бюджет">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="home">
+      <h1>Бюджет</h1>
+      <p class="muted" id="period"></p>
+      <div class="hero">
+        <p>До конца месяца</p>
+        <strong id="days-left"></strong>
+        <p id="next-start"></p>
+      </div>
+      <p class="note">Сумма на месяц, остатки и прогноз появятся здесь на следующих шагах.</p>
+    </section>
+
+    <section id="expenses" hidden>
+      <h1>Расходы</h1>
+      <p class="note">Пока пусто. Добавлять расходы можно будет после шага 3.</p>
+    </section>
+
+    <section id="payments" hidden>
+      <h1>Платежи</h1>
+      <p class="note">Пока пусто. Кредиты и долги появятся на шаге 4.</p>
+    </section>
+
+    <section id="settings" hidden>
+      <h1>Настройки</h1>
+      <p class="note">Сумму на месяц и лимиты категорий добавим на шаге 2.</p>
+    </section>
+  </main>
+
+  <nav aria-label="Разделы">
+    <button type="button" data-tab="home">Главная</button>
+    <button type="button" data-tab="expenses">Расходы</button>
+    <button type="button" data-tab="payments">Платежи</button>
+    <button type="button" data-tab="settings">Настройки</button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
