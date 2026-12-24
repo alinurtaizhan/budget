@@ -10,8 +10,8 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <!-- ?v=3 — номер версии: по нему телефон понимает, что файл обновился -->
-  <link rel="stylesheet" href="style.css?v=3">
+  <!-- ?v=4 — номер версии: по нему телефон понимает, что файл обновился -->
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <main>
@@ -34,6 +34,10 @@
       </div>
 
       <div id="home-limits">
+        <ul class="list" id="home-plan">
+          <li class="category row"><span>Отложить на платежи</span><span id="home-due"></span></li>
+          <li class="category row"><strong>Свободно</strong><strong id="home-free"></strong></li>
+        </ul>
         <button type="button" class="primary" id="home-add">Добавить расход</button>
         <h2>Осталось по категориям</h2>
         <ul class="list" id="category-list"></ul>
@@ -79,7 +83,58 @@
 
     <section id="payments" hidden>
       <h1>Платежи</h1>
-      <p class="note">Пока пусто. Кредиты и долги появятся на шаге 4.</p>
+      <div id="debt-list-view">
+        <p class="note" id="debt-empty">Добавьте кредиты и долги, чтобы видеть, сколько денег отложить на платежи.</p>
+        <p class="muted" id="debt-total"></p>
+        <button type="button" class="primary" id="debt-add">Добавить кредит или долг</button>
+        <p class="note" id="debt-status" role="status"></p>
+        <ul class="list" id="debt-list"></ul>
+        <div id="paid-block">
+          <h2>Оплачено в этом месяце</h2>
+          <ul class="list" id="paid-list"></ul>
+        </div>
+      </div>
+
+      <form id="debt-form" novalidate hidden>
+        <h2 id="debt-form-title"></h2>
+        <label for="debt-name">Название</label>
+        <input id="debt-name" autocomplete="off" maxlength="60" placeholder="Кредит на телефон">
+        <p class="hint">Номер карты или договора не пишите.</p>
+
+        <label for="debt-payment">Платёж в месяц, ₸</label>
+        <input id="debt-payment" inputmode="numeric" autocomplete="off" placeholder="40 000">
+
+        <label for="debt-day">Число месяца, когда платить</label>
+        <input id="debt-day" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="10">
+
+        <label for="debt-balance">Остаток долга, ₸</label>
+        <input id="debt-balance" inputmode="numeric" autocomplete="off" placeholder="300 000">
+
+        <div id="debt-paid-field">
+          <label class="check"><input type="checkbox" id="debt-paid"> <span>За этот месяц уже заплачено</span></label>
+          <p class="hint">Если отметите, укажите остаток долга уже после этого платежа.</p>
+        </div>
+
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="primary">Сохранить</button>
+        <button type="button" class="secondary" id="debt-cancel">Отмена</button>
+        <button type="button" class="secondary danger" id="debt-delete">Удалить</button>
+      </form>
+
+      <form id="pay-form" novalidate hidden>
+        <h2 id="pay-title"></h2>
+        <p class="muted" id="pay-info"></p>
+        <label for="pay-amount">Сколько заплатили, ₸</label>
+        <input id="pay-amount" inputmode="numeric" autocomplete="off">
+
+        <label for="pay-date">Когда заплатили</label>
+        <input id="pay-date" type="date">
+        <p class="hint">Приложение только запишет оплату. Сами деньги переводите в банке.</p>
+
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="primary">Записать оплату</button>
+        <button type="button" class="secondary" id="pay-cancel">Отмена</button>
+      </form>
     </section>
 
     <section id="settings" hidden>
@@ -110,6 +165,6 @@
     <button type="button" data-tab="settings">Настройки</button>
   </nav>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

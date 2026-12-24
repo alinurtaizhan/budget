@@ -112,7 +112,7 @@ ul.list { list-style: none; }
 }
 .month button:disabled { opacity: .35; cursor: default; }
 .month-total { margin-top: 8px; text-align: center; font-size: 22px; font-weight: 700; }
-#expense-list { margin-top: 16px; }
+#expense-list, #debt-list { margin-top: 16px; }
 
 label { display: block; margin: 16px 0 6px; }
 
@@ -143,6 +143,33 @@ input::-webkit-date-and-time-value { text-align: left; }
 input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 [aria-invalid="true"] { border-color: var(--error); }
 input::placeholder { color: var(--muted); }
+
+/* Строка с галочкой */
+.check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.check input {
+  -webkit-appearance: auto;
+  appearance: auto;
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  accent-color: var(--accent);
+}
+
+#home-plan { margin-top: 16px; }
+.actions { display: flex; gap: 10px; margin-top: 10px; }
+.actions button, .undo {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--field-line);
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.actions .pay { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.undo { flex-shrink: 0; }
 
 .hint { margin-top: 6px; color: var(--muted); font-size: 15px; }
 .error { margin-top: 16px; color: var(--error); font-weight: 600; }

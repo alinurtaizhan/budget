@@ -21,8 +21,19 @@ const isExpense = (e) => Boolean(e) && typeof e.id === 'string' && isAmount(e.am
   && CATEGORIES.some((c) => c.id === e.category)
   && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.note === 'string';
 
+const isDate = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text);
+const isDay = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
+
+const isDebt = (d) => Boolean(d) && typeof d.id === 'string' && typeof d.name === 'string'
+  && isAmount(d.payment) && d.payment > 0 && isAmount(d.balance) && isDay(d.day)
+  && /^\d{4}-(0[1-9]|1[0-2])$/.test(d.since);
+
+const isPayment = (x) => Boolean(x) && typeof x.id === 'string' && typeof x.debtId === 'string'
+  && typeof x.name === 'string' && isAmount(x.amount) && isAmount(x.reduced)
+  && isDate(x.date) && /^\d{4}-\d{2}$/.test(x.month);
+
 function loadData() {
-  const data = { total: 0, startDay: 29, limits: {}, expenses: [] };
+  const data = { total: 0, startDay: 29, limits: {}, expenses: [], debts: [], payments: [] };
   CATEGORIES.forEach((c) => { data.limits[c.id] = 0; });
   let raw = null;
   try {
@@ -36,6 +47,8 @@ function loadData() {
       if (isAmount(limit)) data.limits[c.id] = limit;
     });
     if (Array.isArray(saved.expenses)) data.expenses = saved.expenses.filter(isExpense);
+    if (Array.isArray(saved.debts)) data.debts = saved.debts.filter(isDebt);
+    if (Array.isArray(saved.payments)) data.payments = saved.payments.filter(isPayment);
   } catch (e) {
     // Нечитаемые данные откладываем в сторону, чтобы новая запись их не стёрла.
     try { if (raw) localStorage.setItem(`${STORAGE_KEY}-broken`, raw); } catch (err) { /* память недоступна */ }
@@ -59,6 +72,11 @@ function saveData(updated) {
 }
 
 const SAVE_ERROR = 'Не удалось сохранить. Проверьте, что в Safari выключен частный доступ.';
+
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// 13 и больше цифр подряд похожи на номер карты: такое не сохраняем.
+const looksLikeCard = (text) => /\d(?:[\s-]?\d){12,}/.test(text);
 
 // ---------- Деньги ----------
 
@@ -176,8 +194,17 @@ function renderHome() {
   $('period').textContent = `${formatDate(p.start)} – ${formatDate(p.end)}`;
   const expenses = expensesIn(p);
   const spent = sumAmounts(expenses);
-  $('home-available').textContent = formatMoney(data.total - spent);
-  $('home-spent').textContent = `Потрачено ${formatMoney(spent)} из ${formatMoney(data.total)}`;
+  const paid = sumAmounts(paymentsIn(p));
+  const available = data.total - spent - paid;
+  const due = sumUnpaid(p);
+  const free = available - due;
+  $('home-available').textContent = formatMoney(available);
+  $('home-spent').textContent = paid
+    ? `Расходы ${formatMoney(spent)}, платежи ${formatMoney(paid)}`
+    : `Потрачено ${formatMoney(spent)} из ${formatMoney(data.total)}`;
+  $('home-due').textContent = formatMoney(due);
+  $('home-free').textContent = formatMoney(free);
+  $('home-free').className = free < 0 ? 'over' : '';
   $('days-left').textContent = `До конца месяца ${p.daysLeft} ${daysWord(p.daysLeft)}, считая сегодня`;
 
   $('home-empty').hidden = data.total > 0;
@@ -219,6 +246,7 @@ function renderExpenses() {
 function renderAll() {
   renderHome();
   renderExpenses();
+  renderDebts();
 }
 
 function moveMonth(date) {
@@ -301,13 +329,12 @@ $('expense-form').addEventListener('submit', (e) => {
   if (date > toISO(new Date())) return showExpenseError('Дата не может быть позже сегодняшней.', $('expense-date'));
 
   const note = $('expense-note').value.trim();
-  // 13 и больше цифр подряд похожи на номер карты: такое не сохраняем.
-  if (/\d(?:[\s-]?\d){12,}/.test(note)) {
+  if (looksLikeCard(note)) {
     return showExpenseError('Похоже на номер карты. Уберите его из комментария.', $('expense-note'));
   }
 
   const isNew = editingId === null;
-  const id = isNew ? Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : editingId;
+  const id = isNew ? newId() : editingId;
   const expense = { id, amount, category, date, note };
   const expenses = isNew
     ? [...data.expenses, expense]
@@ -323,6 +350,274 @@ $('expense-delete').addEventListener('click', () => {
   const expenses = data.expenses.filter((x) => x.id !== editingId);
   if (!saveData({ ...data, expenses })) return showExpenseError(SAVE_ERROR);
   closeExpenseForm('Расход удалён.');
+});
+
+// ---------- Кредиты и долги ----------
+
+// Месяц платежа храним текстом «2026-12».
+function dueDate(month, day) {
+  const [year, m] = month.split('-').map(Number);
+  const lastDay = new Date(year, m, 0).getDate();
+  return new Date(year, m - 1, Math.min(day, lastDay));
+}
+
+function nextMonth(month) {
+  const [year, m] = month.split('-').map(Number);
+  return toISO(new Date(year, m, 1)).slice(0, 7);
+}
+
+const isPaid = (debt, month) => data.payments.some((x) => x.debtId === debt.id && x.month === month);
+
+// Какие платежи надо сделать до указанной даты, включая пропущенные раньше.
+function unpaidDues(debt, until) {
+  const dues = [];
+  let rest = debt.balance;
+  for (let month = debt.since; rest > 0 && dueDate(month, debt.day) <= until; month = nextMonth(month)) {
+    if (isPaid(debt, month)) continue;
+    const amount = Math.min(debt.payment, rest); // Последний платёж может быть меньше обычного.
+    dues.push({ month, date: dueDate(month, debt.day), amount });
+    rest -= amount;
+  }
+  return dues;
+}
+
+function nextDueDate(debt) {
+  let month = debt.since;
+  while (isPaid(debt, month)) month = nextMonth(month);
+  return dueDate(month, debt.day);
+}
+
+function paymentsIn(period) {
+  const from = toISO(period.start);
+  const to = toISO(period.end);
+  return data.payments.filter((x) => x.date >= from && x.date <= to);
+}
+
+function sumUnpaid(period) {
+  return data.debts.reduce((sum, d) => sum + sumAmounts(unpaidDues(d, period.end)), 0);
+}
+
+// Первый платёж нового долга: ближайший, который не раньше начала текущего месяца.
+function firstDueMonth(day, period) {
+  const month = toISO(period.start).slice(0, 7);
+  return dueDate(month, day) < period.start ? nextMonth(month) : month;
+}
+
+let editingDebtId = null;
+let payingDebtId = null;
+
+const findDebt = (id) => data.debts.find((d) => d.id === id);
+
+function showDebtView(name) {
+  ['debt-list-view', 'debt-form', 'pay-form'].forEach((id) => { $(id).hidden = id !== name; });
+  window.scrollTo(0, 0);
+}
+
+function closeDebtForm(message) {
+  $('debt-status').textContent = message;
+  renderAll();
+  showDebtView('debt-list-view');
+}
+
+function clearError(form) {
+  form.querySelector('.error').hidden = true;
+  form.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+}
+
+function showError(form, text, input) {
+  form.querySelector('.error').textContent = text;
+  form.querySelector('.error').hidden = false;
+  if (input) {
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+}
+
+function smallButton(text, className, label, onClick) {
+  const button = el('button', className, text);
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function debtRow({ debt, dues }, today) {
+  const item = el('li', 'category');
+  const row = el('div', 'row');
+  row.append(el('span', '', debt.name), el('span', '', debt.balance ? formatMoney(dues.length ? sumAmounts(dues) : debt.payment) : ''));
+  item.append(row);
+
+  let status = 'Долг погашен';
+  let late = false;
+  if (dues.length) {
+    const date = dues[0].date;
+    late = date < today;
+    if (late) status = `Срок прошёл: ${formatDate(date)}`;
+    else if (+date === +today) status = 'Заплатить сегодня';
+    else status = `Заплатить до ${formatDate(date)}`;
+    if (dues.length > 1) status += `. Платежей к оплате: ${dues.length}`;
+  } else if (debt.balance) {
+    status = `Следующий платёж ${formatDate(nextDueDate(debt))}`;
+  }
+  item.append(el('span', late ? 'small over' : 'small', status));
+  if (debt.balance) item.append(el('span', 'small', `Остаток долга ${formatMoney(debt.balance)}`));
+
+  const actions = el('div', 'actions');
+  if (dues.length) actions.append(smallButton('Оплачено', 'pay', `Оплачено: ${debt.name}`, () => openPayForm(debt)));
+  actions.append(smallButton('Изменить', '', `Изменить: ${debt.name}`, () => openDebtForm(debt)));
+  item.append(actions);
+  return item;
+}
+
+function paidRow(payment) {
+  const item = el('li', 'category row');
+  const text = el('span', '', payment.name);
+  text.append(el('span', 'small', `${formatMoney(payment.amount)}, ${formatDate(fromISO(payment.date))}`));
+  item.append(text, smallButton('Отменить', 'undo', `Отменить оплату: ${payment.name}`, () => undoPayment(payment)));
+  return item;
+}
+
+function renderDebts() {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const period = getPeriod(now);
+  // Сверху то, что надо оплатить раньше. Погашенные долги внизу.
+  const rows = data.debts.map((debt) => {
+    const dues = unpaidDues(debt, period.end);
+    let order = Infinity;
+    if (dues.length) order = +dues[0].date;
+    else if (debt.balance) order = +nextDueDate(debt);
+    return { debt, dues, order };
+  }).sort((a, b) => (a.order === b.order ? 0 : a.order - b.order));
+
+  $('debt-empty').hidden = data.debts.length > 0;
+  $('debt-total').hidden = data.debts.length === 0;
+  $('debt-total').textContent = `Всего долгов: ${formatMoney(data.debts.reduce((sum, d) => sum + d.balance, 0))}`;
+  $('debt-list').hidden = data.debts.length === 0;
+  $('debt-list').replaceChildren(...rows.map((r) => debtRow(r, today)));
+
+  const paid = paymentsIn(period);
+  $('paid-block').hidden = paid.length === 0;
+  $('paid-list').replaceChildren(...paid.map(paidRow));
+}
+
+function openDebtForm(debt) {
+  editingDebtId = debt ? debt.id : null;
+  clearError($('debt-form'));
+  $('debt-form-title').textContent = debt ? 'Изменить' : 'Новый кредит или долг';
+  $('debt-name').value = debt ? debt.name : '';
+  $('debt-payment').value = debt ? formatNumber(debt.payment) : '';
+  $('debt-day').value = debt ? debt.day : '';
+  $('debt-balance').value = debt ? formatNumber(debt.balance) : '';
+  $('debt-paid').checked = false;
+  $('debt-paid-field').hidden = Boolean(debt);
+  $('debt-delete').hidden = !debt;
+  showDebtView('debt-form');
+  if (!debt) $('debt-name').focus();
+}
+
+function openPayForm(debt) {
+  const due = unpaidDues(debt, getPeriod(new Date()).end)[0];
+  if (!due) return;
+  payingDebtId = debt.id;
+  clearError($('pay-form'));
+  $('pay-title').textContent = debt.name;
+  $('pay-info').textContent = `Платёж за ${formatDate(due.date)}. Остаток долга ${formatMoney(debt.balance)}.`;
+  $('pay-amount').value = formatNumber(due.amount);
+  $('pay-date').max = toISO(new Date());
+  $('pay-date').value = toISO(new Date());
+  showDebtView('pay-form');
+}
+
+function undoPayment(payment) {
+  if (!confirm(`Отменить оплату «${payment.name}» на ${formatMoney(payment.amount)}?`)) return;
+  const updated = {
+    ...data,
+    payments: data.payments.filter((x) => x.id !== payment.id),
+    debts: data.debts.map((d) => (d.id === payment.debtId ? { ...d, balance: d.balance + payment.reduced } : d)),
+  };
+  closeDebtForm(saveData(updated) ? 'Оплата отменена.' : SAVE_ERROR);
+}
+
+$('debt-add').addEventListener('click', () => openDebtForm(null));
+$('debt-cancel').addEventListener('click', () => closeDebtForm(''));
+$('pay-cancel').addEventListener('click', () => closeDebtForm(''));
+[$('debt-form'), $('pay-form')].forEach((form) => form.addEventListener('input', () => clearError(form)));
+['debt-payment', 'debt-balance', 'pay-amount'].forEach((id) => $(id).addEventListener('change', (e) => {
+  const n = parseMoney(e.target.value);
+  if (n) e.target.value = formatNumber(n);
+}));
+
+$('debt-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = $('debt-form');
+  clearError(form);
+
+  const name = $('debt-name').value.trim();
+  if (!name) return showError(form, 'Введите название.', $('debt-name'));
+  if (looksLikeCard(name)) return showError(form, 'Похоже на номер карты. Уберите его из названия.', $('debt-name'));
+
+  const payment = parseMoney($('debt-payment').value);
+  if (!payment) return showError(form, 'Введите сумму платежа целым числом, например 40 000.', $('debt-payment'));
+
+  const dayText = $('debt-day').value.trim();
+  const day = /^\d{1,2}$/.test(dayText) ? Number(dayText) : 0;
+  if (!isDay(day)) return showError(form, 'Число месяца должно быть от 1 до 31.', $('debt-day'));
+
+  const balance = parseMoney($('debt-balance').value);
+  if (balance === null || $('debt-balance').value.trim() === '') {
+    return showError(form, 'Введите остаток долга целым числом. Если долг погашен, введите 0.', $('debt-balance'));
+  }
+
+  const updated = { ...data };
+  if (editingDebtId) {
+    updated.debts = data.debts.map((d) => (d.id === editingDebtId ? { ...d, name, payment, day, balance } : d));
+  } else {
+    const now = new Date();
+    const debt = { id: newId(), name, payment, day, balance, since: firstDueMonth(day, getPeriod(now)) };
+    updated.debts = [...data.debts, debt];
+    if ($('debt-paid').checked) {
+      // Остаток указан уже после платежа, поэтому reduced = 0: долг не уменьшаем второй раз.
+      const due = dueDate(debt.since, day);
+      const date = toISO(due < now ? due : now);
+      updated.payments = [...data.payments, { id: newId(), debtId: debt.id, name, month: debt.since, amount: payment, reduced: 0, date }];
+    }
+  }
+  if (!saveData(updated)) return showError(form, SAVE_ERROR);
+  closeDebtForm('Сохранено.');
+});
+
+$('debt-delete').addEventListener('click', () => {
+  if (!confirm('Удалить этот долг? Уже записанные оплаты останутся в расчётах.')) return;
+  const debts = data.debts.filter((d) => d.id !== editingDebtId);
+  if (!saveData({ ...data, debts })) return showError($('debt-form'), SAVE_ERROR);
+  closeDebtForm('Удалено.');
+});
+
+$('pay-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = $('pay-form');
+  clearError(form);
+  const debt = findDebt(payingDebtId);
+  const due = debt && unpaidDues(debt, getPeriod(new Date()).end)[0];
+  if (!due) return closeDebtForm('Этот платёж уже оплачен.');
+
+  const amount = parseMoney($('pay-amount').value);
+  if (!amount) return showError(form, 'Введите сумму целым числом, например 40 000.', $('pay-amount'));
+  if (amount > debt.balance) return showError(form, `Это больше остатка долга: ${formatMoney(debt.balance)}.`, $('pay-amount'));
+
+  const date = $('pay-date').value;
+  if (!date) return showError(form, 'Выберите дату.', $('pay-date'));
+  if (date > toISO(new Date())) return showError(form, 'Дата не может быть позже сегодняшней.', $('pay-date'));
+
+  const payment = { id: newId(), debtId: debt.id, name: debt.name, month: due.month, amount, reduced: amount, date };
+  const updated = {
+    ...data,
+    payments: [...data.payments, payment],
+    debts: data.debts.map((d) => (d.id === debt.id ? { ...d, balance: d.balance - amount } : d)),
+  };
+  if (!saveData(updated)) return showError(form, SAVE_ERROR);
+  closeDebtForm('Оплата записана.');
 });
 
 // ---------- Настройки ----------
