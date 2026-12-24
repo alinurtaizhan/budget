@@ -117,7 +117,7 @@ ul.list { list-style: none; }
 label { display: block; margin: 16px 0 6px; }
 
 /* Шрифт не меньше 16px, иначе iPhone приближает экран при вводе */
-input, select {
+input, select, textarea {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
@@ -140,7 +140,9 @@ select {
 }
 
 input::-webkit-date-and-time-value { text-align: left; }
-input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+textarea { display: block; padding: 12px 14px; resize: vertical; }
+textarea::placeholder { color: var(--muted); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 [aria-invalid="true"] { border-color: var(--error); }
 input::placeholder { color: var(--muted); }
 
@@ -183,6 +185,15 @@ input::placeholder { color: var(--muted); }
 }
 .actions .pay { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .undo { flex-shrink: 0; }
+
+.notice {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  white-space: pre-line;
+}
 
 .hint { margin-top: 6px; color: var(--muted); font-size: 15px; }
 .error { margin-top: 16px; color: var(--error); font-weight: 600; }

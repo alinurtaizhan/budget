@@ -302,6 +302,10 @@ $('month-prev').addEventListener('click', () => {
 });
 $('month-next').addEventListener('click', () => moveMonth(getPeriod(viewDate || new Date()).next));
 
+function showExpenseView(name) {
+  ['expense-list-view', 'expense-form', 'import-form'].forEach((id) => { $(id).hidden = id !== name; });
+}
+
 function openExpenseForm(expense) {
   editingId = expense ? expense.id : null;
   clearExpenseError();
@@ -312,15 +316,14 @@ function openExpenseForm(expense) {
   $('expense-date').value = expense ? expense.date : toISO(new Date());
   $('expense-note').value = expense ? expense.note : '';
   $('expense-delete').hidden = !expense;
-  $('expense-list-view').hidden = true;
-  $('expense-form').hidden = false;
+  $('expense-notice').hidden = true;
+  showExpenseView('expense-form');
   showTab('expenses');
   if (!expense) $('expense-amount').focus();
 }
 
 function closeExpenseForm(message) {
-  $('expense-form').hidden = true;
-  $('expense-list-view').hidden = false;
+  showExpenseView('expense-list-view');
   $('expense-status').textContent = message;
   renderAll();
   window.scrollTo(0, 0);
@@ -391,6 +394,177 @@ $('expense-delete').addEventListener('click', () => {
   const expenses = data.expenses.filter((x) => x.id !== editingId);
   if (!saveData({ ...data, expenses })) return showExpenseError(SAVE_ERROR);
   closeExpenseForm('Расход удалён.');
+});
+
+// ---------- Импорт из уведомления ----------
+
+// Слова из уведомлений банков. Латиницей банки часто пишут в SMS.
+const BALANCE_WORDS = 'доступно|доступный|остаток|баланс|dostupno|dostupnyi|ostatok|balans|balance|available|бонус|кешб[еэ]к|кэшб[еэ]к|bonus|cashback|комиссия|komissiya';
+const SERVICE_WORDS = 'успешная|успешно|безналичная|покупка|оплата|списание|плат[её]ж|операция|транзакция|сумма|дата|время|pokupka|oplata|spisanie|platezh|operaciya|summa|data|purchase|payment|amount|kaspi\\.kz|kaspi gold|kaspi bank|kaspi|каспи|bank centercredit|centercredit|центркредит|банк центркредит|bcc\\.kz|bcc|halyk bank|halyk|apple pay|wallet|товаров и услуг|товара|товаров';
+const PLACE_WORDS = 'магазин|место|продавец|получатель|торговая точка|magazin|mesto|prodavec|poluchatel|merchant|shop';
+const MONTHS = ['январ', 'феврал', 'март', 'апрел', 'ма[йя]', 'июн', 'июл', 'август', 'сентябр', 'октябр', 'ноябр', 'декабр'];
+
+const CATEGORY_HINTS = {
+  food: /magnum|магнум|small|galmart|toimart|ramstore|супермаркет|минимаркет|продукт|wolt|glovo/i,
+  transport: /yandex.?go|яндекс.?go|taxi|такси|indrive|onay|азс|qazaq ?oil|helios|sinooil/i,
+  clothes: /zara|waikiki|h&m|defacto|adidas|nike|koton|одежд|обув/i,
+  fun: /kino|кино|cinema|steam|netflix|spotify|playstation/i,
+};
+
+const NUMBER = '(\\d{1,3}(?:[ .,\']\\d{3})+(?!\\d)|\\d+)([.,]\\d{1,2}(?!\\d))?';
+const TENGE = '(?:₸|(?:kzt|тенге|тнг|тг|tenge|tg|[tт])(?![\\p{L}\\d]))';
+
+const FOREIGN = '(?:usd|eur|rub|cny|[$€₽])';
+const NOT_PURCHASE = /пополнен|поступлен|зачислен|возврат|отмен[аеё]|отклон|отказ|недостаточно|popolnen|postuplen|zachislen|vozvrat|otkaz|otklon|refund|declined/i;
+
+// «5 000,50» превращает в 5001: приложение считает в целых тенге.
+const toTenge = (whole, cents) => Math.round(Number(`${whole.replace(/\D/g, '')}.${(cents || '').slice(1) || 0}`));
+
+function findAmount(text) {
+  const found = [];
+  // Сначала число с валютой после него, затем с валютой перед ним.
+  const after = new RegExp(`(^|[^\\d:.,])[-−–+]?${NUMBER}\\s*${TENGE}`, 'giu');
+  const before = new RegExp(`(^|[^\\p{L}\\d])(?:₸|kzt)\\s*${NUMBER}`, 'giu');
+  const plain = new RegExp(`(?:сумма|покупка|оплата|списание|summa|pokupka|oplata|spisanie|purchase)[\\s:]*()${NUMBER}(?!\\s*(?:${FOREIGN}|[.:/\\d]))`, 'giu');
+  for (const pattern of [after, before, plain]) {
+    for (const m of text.matchAll(pattern)) {
+      // Остаток на счёте, бонусы и комиссия — это не сумма покупки.
+      const lead = text.slice(Math.max(0, m.index - 30), m.index + m[1].length);
+      const isBalance = new RegExp(`(?:${BALANCE_WORDS})[^\\d\\n]*$`, 'iu').test(lead);
+      if (!isBalance) found.push(toTenge(m[2], m[3]));
+    }
+    if (found.length) break;
+  }
+  return found.find((n) => n > 0 && isAmount(n)) || null;
+}
+
+function makeDate(year, month, day, now) {
+  const date = new Date(year, month - 1, day);
+  const real = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return real && date <= now ? date : null;
+}
+
+function findDate(text, now) {
+  const year = now.getFullYear();
+  // Без года берём ближайшую прошедшую дату.
+  const withoutYear = (month, day) => makeDate(year, month, day, now) || makeDate(year - 1, month, day, now);
+  let m = text.match(/(?:^|\D)(20\d{2})-(\d{2})-(\d{2})(?!\d)/);
+  if (m) return makeDate(+m[1], +m[2], +m[3], now);
+  m = text.match(/(?:^|\D)(\d{1,2})[./-](\d{1,2})[./-](20\d{2}|\d{2})(?!\d)/);
+  if (m) return makeDate(m[3].length === 2 ? 2000 + Number(m[3]) : +m[3], +m[2], +m[1], now);
+  for (let i = 0; i < 12; i += 1) {
+    m = text.match(new RegExp(`(?:^|\\D)(\\d{1,2})\\s+${MONTHS[i]}[а-я]*\\.?(?:\\s+(20\\d{2}))?`, 'i'));
+    if (m) return m[2] ? makeDate(+m[2], i + 1, +m[1], now) : withoutYear(i + 1, +m[1]);
+  }
+  if (/вчера/i.test(text)) return new Date(year, now.getMonth(), now.getDate() - 1);
+  if (/сегодня/i.test(text)) return now;
+  m = text.match(/(?:^|[^\d.,])(\d{2})[./](\d{2})(?![\d.,]*\d)/);
+  return m ? withoutYear(+m[2], +m[1]) : null;
+}
+
+function findPlace(text) {
+  // Убираем всё, что не название: суммы, даты, время, номер карты.
+  const clean = text
+    .replace(/20\d{2}-\d{2}-\d{2}/g, ' ')
+    .replace(/\d{1,2}[./-]\d{1,2}[./-](?:20\d{2}|\d{2})(?!\d)/g, ' ')
+    .replace(new RegExp(`\\d{1,2}\\s+(?:${MONTHS.join('|')})[а-я]*\\.?(?:\\s+20\\d{2})?(?:\\s*г\\.?)?`, 'gi'), ' ')
+    .replace(/\d{1,2}:\d{2}(?::\d{2})?/g, ' ')
+    .replace(new RegExp(`[-−–+]?${NUMBER}\\s*(?:${TENGE}|${FOREIGN})`, 'giu'), ' ')
+    .replace(new RegExp(`(^|[^\\p{L}\\d])(?:₸|kzt|${FOREIGN})\\s*${NUMBER}`, 'giu'), '$1 ')
+    .replace(/\(\s*\)/g, ' ')
+    .replace(/(?:карт[аыеуо]й?|karta|kartoi|card|visa|mastercard)[\s:№]*(?:[*•·xх.\d]+[\s-]?)*\d{4}(?!\d)/giu, ' ')
+    .replace(/[*•·]+\s*\d{4}(?!\d)/g, ' ')
+    .replace(/(?:сегодня|вчера)(?:\s+в(?=\s|$))?/gi, ' ');
+
+  const service = new RegExp(`^(?:(?:${SERVICE_WORDS})(?![\\p{L}\\d])[\\s:.–—-]*)+(?:(?:в|на|у|v|at|in)\\s+)?`, 'iu');
+  const label = new RegExp(`^(?:${PLACE_WORDS})[\\s:–—-]+`, 'iu');
+  const balance = new RegExp(`(^|[^\\p{L}])(?:${BALANCE_WORDS})(?!\\p{L}).*$`, 'iu');
+  const parts = clean.split(/[\n,;|]+|\.\s+/).map((part) => {
+    let s = part.replace(/\s+/g, ' ').trim().replace(balance, '').replace(/^[\s:.–—-]+/, '').replace(service, '');
+    const labeled = label.test(s);
+    s = s.replace(label, '').replace(/^(?:в|на|у|v|at)\s+/i, '').replace(/\s+kz$/i, '')
+      .replace(/^[\s:.–—-]+|[\s:.–—-]+$/g, '').replace(/^[«"]([^«»"]*)[»"]$/, '$1');
+    return { name: s, labeled };
+  }).filter((x) => /\p{L}.*\p{L}/u.test(x.name) && !NOT_PURCHASE.test(x.name) && !looksLikeCard(x.name));
+  const best = parts.find((x) => x.labeled) || parts[0];
+  return best ? best.name.slice(0, 100) : '';
+}
+
+function guessCategory(place) {
+  if (!place) return '';
+  // Если вы уже записывали этот магазин, берём ту же категорию.
+  const same = [...data.expenses].reverse().find((e) => e.note.toLowerCase() === place.toLowerCase());
+  if (same) return same.category;
+  return Object.keys(CATEGORY_HINTS).find((id) => CATEGORY_HINTS[id].test(place)) || '';
+}
+
+function parseNotification(source, now) {
+  // Приводим разные пробелы к обычному.
+  const text = source.replace(/[^\S\n]+/g, ' ').trim();
+  const place = findPlace(text);
+  return {
+    amount: findAmount(text),
+    date: findDate(text, now),
+    place,
+    category: guessCategory(place),
+    notPurchase: NOT_PURCHASE.test(text),
+  };
+}
+
+function importNotice(found) {
+  const date = toISO(found.date || new Date());
+  const lines = ['Проверьте данные и нажмите «Сохранить».'];
+  if (found.notPurchase) lines.unshift('Внимание: похоже, это не покупка, а пополнение, возврат или отказ.');
+  if (data.expenses.some((e) => e.amount === found.amount && e.date === date && e.note === found.place)) {
+    lines.unshift('Внимание: такой расход уже записан.');
+  }
+  if (!found.amount) lines.push('Сумма в тенге не найдена, введите её сами.');
+  if (!found.date) lines.push('Дата не найдена, стоит сегодняшняя.');
+  if (!found.place) lines.push('Магазин не найден, можно вписать его самому.');
+  lines.push(found.category ? 'Категория подобрана автоматически.' : 'Выберите категорию.');
+  return lines.join('\n');
+}
+
+function openImport() {
+  clearError($('import-form'));
+  $('import-text').value = '';
+  showExpenseView('import-form');
+  showTab('expenses');
+}
+
+$('home-import').addEventListener('click', openImport);
+$('expense-import').addEventListener('click', openImport);
+$('import-cancel').addEventListener('click', () => closeExpenseForm(''));
+$('import-form').addEventListener('input', () => clearError($('import-form')));
+
+$('import-paste').addEventListener('click', async () => {
+  clearError($('import-form'));
+  try {
+    $('import-text').value = await navigator.clipboard.readText();
+  } catch (e) {
+    showError($('import-form'), 'Не получилось вставить. Подержите палец на поле и выберите «Вставить».');
+  }
+});
+
+$('import-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = $('import-form');
+  clearError(form);
+  if (!$('import-text').value.trim()) return showError(form, 'Вставьте текст уведомления.', $('import-text'));
+
+  const found = parseNotification($('import-text').value, new Date());
+  if (!found.amount && !found.place) {
+    return showError(form, 'Не нашёл здесь ни суммы, ни магазина. Проверьте текст или добавьте расход вручную.', $('import-text'));
+  }
+  $('import-text').value = ''; // Текст уведомления больше не нужен.
+  openExpenseForm(null);
+  $('expense-amount').value = found.amount ? formatNumber(found.amount) : '';
+  $('expense-category').value = found.category;
+  $('expense-date').value = toISO(found.date || new Date());
+  $('expense-note').value = found.place;
+  $('expense-notice').textContent = importNotice(found);
+  $('expense-notice').hidden = false;
+  if (found.amount) $('expense-amount').blur();
 });
 
 // ---------- Кредиты и долги ----------

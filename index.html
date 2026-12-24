@@ -10,8 +10,8 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <!-- ?v=5 — номер версии: по нему телефон понимает, что файл обновился -->
-  <link rel="stylesheet" href="style.css?v=5">
+  <!-- ?v=6 — номер версии: по нему телефон понимает, что файл обновился -->
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <main>
@@ -44,6 +44,7 @@
           <li class="category row"><strong>Свободно</strong><strong id="home-free"></strong></li>
         </ul>
         <button type="button" class="primary" id="home-add">Добавить расход</button>
+        <button type="button" class="secondary" id="home-import">Вставить из уведомления</button>
         <h2>Осталось по категориям</h2>
         <ul class="list" id="category-list"></ul>
       </div>
@@ -59,13 +60,26 @@
         </div>
         <p class="month-total" id="month-total"></p>
         <button type="button" class="primary" id="expense-add">Добавить расход</button>
+        <button type="button" class="secondary" id="expense-import">Вставить из уведомления</button>
         <p class="note" id="expense-status" role="status"></p>
         <ul class="list" id="expense-list"></ul>
         <p class="note" id="expense-empty">В этом месяце расходов пока нет.</p>
       </div>
 
+      <form id="import-form" novalidate hidden>
+        <h2>Покупка из уведомления</h2>
+        <label for="import-text">Текст уведомления</label>
+        <textarea id="import-text" rows="5" autocomplete="off" placeholder="Покупка 5 000 ₸, Magnum, 24.12.2026"></textarea>
+        <p class="hint">Текст никуда не отправляется и не сохраняется.</p>
+        <button type="button" class="secondary" id="import-paste">Вставить скопированное</button>
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="primary">Распознать</button>
+        <button type="button" class="secondary" id="import-cancel">Отмена</button>
+      </form>
+
       <form id="expense-form" novalidate hidden>
         <h2 id="expense-form-title"></h2>
+        <p class="notice" id="expense-notice" role="status" hidden></p>
         <label for="expense-amount">Сумма, ₸</label>
         <input id="expense-amount" inputmode="numeric" autocomplete="off" placeholder="5 000">
 
@@ -170,6 +184,6 @@
     <button type="button" data-tab="settings">Настройки</button>
   </nav>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
