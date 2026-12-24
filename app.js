@@ -189,8 +189,48 @@ function categoryRow(category, expenses) {
   return item;
 }
 
+// Прогноз: хватит ли денег до конца месяца.
+// free — деньги после вычета платежей, spent — расходы за этот месяц.
+const MIN_DAYS = 3; // За меньшее число дней средний расход посчитать нельзя.
+
+function getForecast(now, period, free, spent) {
+  const perDay = Math.max(0, Math.floor(free / period.daysLeft));
+  if (free < 0) return { kind: 'short', perDay };
+
+  // Считаем дни с первого записанного расхода: если вы начали вести учёт
+  // в середине месяца, пустые дни до этого не должны занижать средний расход.
+  const today = toISO(now);
+  const first = data.expenses.reduce((min, e) => (e.date < min ? e.date : min), today);
+  const from = first > toISO(period.start) ? fromISO(first) : period.start;
+  const days = Math.round((fromISO(today) - from) / 86400000) + 1;
+  if (days < MIN_DAYS || spent === 0) return { kind: 'early', perDay };
+
+  const average = spent / days;
+  // Сегодняшние траты уже учтены, поэтому прибавляем только следующие дни.
+  const rest = free - Math.round(average * (period.daysLeft - 1));
+  return { kind: rest < 0 ? 'bad' : 'good', perDay, average: Math.round(average), rest };
+}
+
+function renderForecast(now, period, free, spent) {
+  const f = getForecast(now, period, free, spent);
+  const pace = `Если тратить как сейчас, около ${formatMoney(f.average || 0)} в день,`;
+  const view = {
+    short: ['Не хватит', `На обязательные платежи не хватает ${formatMoney(-free)}.`],
+    early: ['Пока хватает', 'Денег на платежи достаточно. Точный прогноз появится, когда наберутся расходы хотя бы за 3 дня.'],
+    good: ['Хватит', `${pace} к ${formatDate(period.end)} останется примерно ${formatMoney(f.rest || 0)}.`],
+    bad: ['Не хватит', `${pace} до ${formatDate(period.end)} не хватит примерно ${formatMoney(-f.rest || 0)}.`],
+  }[f.kind];
+  $('forecast').className = f.kind === 'short' || f.kind === 'bad' ? 'forecast bad' : 'forecast';
+  $('forecast-title').textContent = view[0];
+  $('forecast-text').textContent = view[1];
+  $('forecast-tip').textContent = f.perDay > 0
+    ? `Чтобы хватило на всё, тратьте не больше ${formatMoney(f.perDay)} в день.`
+    : 'Свободных денег на другие расходы нет.';
+}
+
 function renderHome() {
-  const p = getPeriod(new Date());
+  const now = new Date();
+  const p = getPeriod(now);
   $('period').textContent = `${formatDate(p.start)} – ${formatDate(p.end)}`;
   const expenses = expensesIn(p);
   const spent = sumAmounts(expenses);
@@ -205,6 +245,7 @@ function renderHome() {
   $('home-due').textContent = formatMoney(due);
   $('home-free').textContent = formatMoney(free);
   $('home-free').className = free < 0 ? 'over' : '';
+  renderForecast(now, p, free, spent);
   $('days-left').textContent = `До конца месяца ${p.daysLeft} ${daysWord(p.daysLeft)}, считая сегодня`;
 
   $('home-empty').hidden = data.total > 0;

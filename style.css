@@ -156,6 +156,19 @@ input::placeholder { color: var(--muted); }
 }
 
 #home-plan { margin-top: 16px; }
+
+/* Прогноз: заголовок зелёный, если хватит, и красный, если нет */
+.forecast {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.forecast h2 { margin: 0 0 4px; color: var(--accent); }
+.forecast p + p { margin-top: 6px; }
+.forecast.bad { border-color: var(--error); }
+.forecast.bad h2 { color: var(--error); }
 .actions { display: flex; gap: 10px; margin-top: 10px; }
 .actions button, .undo {
   min-height: 44px;
